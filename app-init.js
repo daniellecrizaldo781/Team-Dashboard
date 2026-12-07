@@ -13,6 +13,7 @@ var PAGE_META = {
   leave:        ['Leave Requests', 'File and view leave requests'],
   products:      ['Products', 'Product guides, inclusions and handling'],
   resources:     ['Resources', 'Quick links, guides and contacts for the team'],
+  calc:          ['Calculator', 'Change, upsell and return refund calculators'],
   coe:           ['COE Request', 'Generate a Certificate of Employment'],
 };
 
@@ -29,7 +30,8 @@ function render() {
   try { renderCascades(); }     catch (e) { console.error('cascades', e); }
   try { renderLeaves(); }       catch (e) { console.error('leave', e); }
   try { renderProducts(); }     catch (e) { console.error('products', e); }
-  try { renderResources(); }    catch (e) { console.error('resources', e); }
+  try { renderResources(); }   catch (e) { console.error('resources', e); }
+  try { renderCalc(); }        catch (e) { console.error('calc', e); }
   try { if (typeof coePopulateAgents === 'function') coePopulateAgents(); } catch (e) { console.error('coe', e); }
   setTimeout(resizeCharts, 30);
 }
@@ -47,7 +49,7 @@ function setPage(p) {
   // Schedule, OT&Break, Leave, Scorecards, Products, Resources & Overview use
   // their own controls, not the global filter bar (Overview shows no filters)
   var filters = $('filters');
-  if (filters) filters.style.display = (p === 'roster' || p === 'cascades' || p === 'leave' || p === 'scorecards' || p === 'resources' || p === 'products' || p === 'overview' || p === 'coe') ? 'none' : '';
+  if (filters) filters.style.display = (p === 'roster' || p === 'cascades' || p === 'leave' || p === 'scorecards' || p === 'resources' || p === 'products' || p === 'overview' || p === 'coe' || p === 'calc') ? 'none' : '';
   closeNav();
   window.scrollTo(0, 0);
   setTimeout(resizeCharts, 40);   // charts sized inside a hidden box measure 0

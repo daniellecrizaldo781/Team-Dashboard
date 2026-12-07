@@ -121,3 +121,5 @@ if os.path.exists("prod.xlsx"):
     grid("prod.xlsx", "prod.json")
 if os.path.exists("coe.xlsx"):
     grid("coe.xlsx", "coe.json")
+if os.path.exists("calc.xlsx"):
+    grid("calc.xlsx", "calc.json")

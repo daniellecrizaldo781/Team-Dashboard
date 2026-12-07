@@ -385,6 +385,8 @@ function expandSnapshot(raw) {
       officialScorecard: raw.officialScorecard || { weekly: [], monthly: [] },
       leaveFormOptions: raw.leaveFormOptions || { leaveTypes: [], reasons: [] },
       coeDeps: raw.coeDeps || [],
+      // dropdown references for the calculator page (restocking / shipping / SF)
+      calcRefs: raw.calcRefs || { restocking: [], shippingFees: [], shippingDeductions: [] },
       status: raw.status || {}
     };
 

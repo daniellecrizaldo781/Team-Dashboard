@@ -7,6 +7,8 @@ const sc = JSON.parse(fs.readFileSync(J('sched.json'), 'utf8'));
 const casc = fs.existsSync(J('casc.json')) ? JSON.parse(fs.readFileSync(J('casc.json'), 'utf8')) : {};
 const prod = fs.existsSync(J('prod.json')) ? JSON.parse(fs.readFileSync(J('prod.json'), 'utf8')) : {};
 const coe = fs.existsSync(J('coe.json')) ? JSON.parse(fs.readFileSync(J('coe.json'), 'utf8')) : {};
+// Price list for the Change / Upsell / Return calculators (ProductList tab).
+const calcBook = fs.existsSync(J('calc.json')) ? JSON.parse(fs.readFileSync(J('calc.json'), 'utf8')) : {};
 const rev = g => g.map(r => r.map(c => {
   if (c && typeof c === 'object' && c.__d) { const p = c.__d.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   return c;
@@ -30,6 +32,76 @@ const PERF = { __d: qa }, SCHED = { __d: sc }, CASC = { __d: casc }, PROD = { __
 // Agent status history (Team Danielle) - pre-aggregated from the Call EOD
 // dashboard's data.js by fetch_status.py. Optional: if missing, status stays {}.
 const status = fs.existsSync(J('status.json')) ? JSON.parse(fs.readFileSync(J('status.json'), 'utf8')) : {};
+
+/* ---- calculator price list ------------------------------------------------
+ * ProductList keeps FOUR independent lists side by side, which is why the sheet
+ * repeats the same product name in different places:
+ *   A/B/C  main item + price + shipping      -> Change Main Item
+ *   E/F    upsell item + price               -> Upsell Refund
+ *   H/I    return item + price               -> Return Refund / Order Total
+ *   K/L    restocking label + price
+ *   N/O    shipping fee
+ *   Q/R    SF (shipping) deduction tier
+ * One flat table tagged with `list` keeps data.js small and lets the page build
+ * every dropdown from the same source the sheet's VLOOKUPs read.
+ */
+function calcNum(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const s = String(v).replace(/[$,%\s]/g, '');
+  if (!s) return null;
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+function parseCalcList(book) {
+  const rows = (book && book.__d && book.__d['ProductList']) || [];
+  const out = [];
+  const seen = Object.create(null);
+  const add = function (list, name, price, shipping) {
+    const n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!n) return;
+    const p = calcNum(price);
+    if (p === null) return;
+    const key = list + '|' + n.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = 1;
+    const row = { list: list, name: n, price: p };
+    const s = calcNum(shipping);
+    if (s !== null) row.shipping = s;
+    out.push(row);
+  };
+  for (let i = 1; i < rows.length; i++) {   // row 0 is the header
+    const r = rows[i] || [];
+    add('main', r[0], r[1], r[2]);
+    add('upsell', r[4], r[5]);
+    add('return', r[7], r[8]);
+  }
+  return out;
+}
+
+function parseCalcRefs(book) {
+  const rows = (book && book.__d && book.__d['ProductList']) || [];
+  const restocking = [], shippingFees = [], shippingDeductions = [];
+  const seen = Object.create(null);
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const kl = String(r[10] == null ? '' : r[10]).replace(/\s+/g, ' ').trim();
+    const kp = calcNum(r[11]);
+    if (kl && kp !== null && !seen['k|' + kl.toLowerCase()]) {
+      seen['k|' + kl.toLowerCase()] = 1;
+      restocking.push({ label: kl, price: kp });
+    }
+    const np = calcNum(r[14]);
+    if (np !== null && !seen['n|' + np]) { seen['n|' + np] = 1; shippingFees.push(np); }
+    const qp = calcNum(r[17]);
+    if (qp !== null && !seen['q|' + qp]) { seen['q|' + qp] = 1; shippingDeductions.push(qp); }
+  }
+  restocking.sort(function (a, b) { return a.price - b.price; });
+  shippingFees.sort(function (a, b) { return a - b; });
+  shippingDeductions.sort(function (a, b) { return a - b; });
+  return { restocking: restocking, shippingFees: shippingFees, shippingDeductions: shippingDeductions };
+}
 const os = parseOfficialScorecard(PERF);
 const out = {
   ok: true, mode: 'data', warnings: [],
@@ -50,7 +122,9 @@ const out = {
   leaveRequests: parseLeave(SCHED),
   cascades: parseCascades(CASC),
     products: parseProducts(PROD),
-    coeDeps: parseCoe(COE)
+    coeDeps: parseCoe(COE),
+    calcProducts: parseCalcList({ __d: calcBook }),
+    calcRefs: parseCalcRefs({ __d: calcBook })
   };
   // Merge product update notices (from the 'PRODUCT UPDATE' tab) onto the matching
   // product by name, so the dashboard's Product Updates section + per-square badges

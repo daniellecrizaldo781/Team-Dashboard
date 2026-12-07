@@ -39,6 +39,8 @@ const T = {
                      'date','week','status','statusNorm','requestedOn','approvedOn','notes'],
   cascades:         ['category','brand','title','date','month','dayNum','ts','dateLabel','cascade','linkRefs','cascadeRuns','cascadeImages'],
   products:         ['name','description','inclusion','manual','manualPhotos','image','imageData','video','email','hotline','update','updateDate','updateStatus','troubleshooting'],
+  // calculator price list (ProductList tab of the change-calculator sheet)
+  calcProducts:     ['list','name','price','shipping'],
   // video is an array of {url,label} objects - pack as final-form (like manualPhotos)
 };
 
@@ -81,6 +83,8 @@ const out = {
   leaveFormOptions: d.leaveFormOptions || { leaveTypes: [], reasons: [] },
   // COE deps list (agent + start date + email + per-agent request passcode)
   coeDeps: d.coeDeps || [],
+  // Restocking / shipping-fee / SF-deduction dropdowns for the calculator page
+  calcRefs: d.calcRefs || { restocking: [], shippingFees: [], shippingDeductions: [] },
   // Agent status history (Team Danielle) - nested object, kept as-is (not packed)
   status: d.status || {},
   strings: strings,

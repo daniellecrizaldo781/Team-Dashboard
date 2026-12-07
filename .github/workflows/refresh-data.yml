@@ -43,6 +43,7 @@ jobs:
           CASC_SHEET_ID: ${{ secrets.CASC_SHEET_ID }}
           PRODUCT_SHEET_ID: ${{ secrets.PRODUCT_SHEET_ID }}
           COE_SHEET_ID: ${{ secrets.COE_SHEET_ID }}
+          CALC_SHEET_ID: ${{ secrets.CALC_SHEET_ID }}
         run: python fetch.py
 
       - name: Convert sheets to grids

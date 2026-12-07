@@ -25,6 +25,7 @@
     <button class="nav-btn" data-page="products"><span>&#128230;</span>Products</button>
     <button class="nav-btn" data-page="resources"><span>&#128218;</span>Resources</button>
     <button class="nav-btn" data-page="cascades"><span>&#128279;</span>Cascades &amp; Handling</button>
+    <button class="nav-btn" data-page="calc"><span>&#129518;</span>Calculator</button>
     <button class="nav-btn nav-coe" data-page="coe"><span>&#128196;</span>COE Request</button>
   </nav>
   <button class="navtoggle" id="navToggle" aria-label="Menu">&#9776;</button>
@@ -331,6 +332,23 @@
     </div>
   </section>
 
+  <!-- CHANGE / UPSELL / RETURN CALCULATORS (TEST 2.0 tab of the price sheet) -->
+  <section class="page" id="pageCalc" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h3>Change &amp; Refund Calculators</h3>
+        <span class="calc-hint" id="calcSync">Prices load from the ProductList sheet</span>
+      </div>
+      <div class="calc-tabs" role="tablist">
+        <button class="calc-tab active" data-calc="change" role="tab">Change Main Item</button>
+        <button class="calc-tab" data-calc="upsell" role="tab">Upsell Refund</button>
+        <button class="calc-tab" data-calc="ret" role="tab">Return Refund</button>
+        <button class="calc-tab" data-calc="order" role="tab">Order Total</button>
+      </div>
+      <div id="calcPane"></div>
+    </div>
+  </section>
+
   <!-- COE REQUEST -->
   <section class="page" id="pageCoe" hidden>
     <div class="card coe-wrap">
@@ -390,6 +408,7 @@
 <script src="app-charts.js?v=489"></script>
 <script src="app-render.js?v=505"></script>
 <script src="app-render2.js?v=498"></script>
+<script src="app-calc.js?v=1"></script>
 <script src="app-init.js?v=512"></script>
 <script src="assets/supabase.js"></script>
 <script src="auth.js?v=118"></script>
