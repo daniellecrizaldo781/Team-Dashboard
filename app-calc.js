@@ -37,8 +37,8 @@ var CALC_DEFAULTS = {
 };
 
 /* State-level sales tax rates, Tax Foundation "State & Local Sales Tax Rates"
- * as of 1 January 2026. These are STATE rates: locally collected county/city
- * tax is on top, so the field stays editable for the rate printed on the order.
+ * as of 1 January 2026. These are STATE rates. The tax field is locked: it is
+ * always the selected state's rate, so nobody can quietly overwrite it.
  */
 var US_STATE_TAX = [
   ['Alabama', 4.000], ['Alaska', 0.000], ['Arizona', 5.600], ['Arkansas', 6.500],
@@ -140,6 +140,11 @@ function calcPctText(v) {
   return s + '%';
 }
 
+/** Display text for the locked tax readout. */
+function calcTaxText(t) {
+  return (t === '' || t === undefined) ? '' : '\uD83D\uDD12 ' + t + '%';
+}
+
 /** Zero the tax when a hearing-aid order qualifies for the state exemption. */
 function calcApplyHa() {
   var v = CALC_VALS[CALC_TAB];
@@ -150,26 +155,217 @@ function calcApplyHa() {
   if (v.ha && policy && policy !== 'taxable') {
     if (v.baseTax === undefined) v.baseTax = v.tax === '' ? '0' : v.tax;
     v.tax = '0';
-    if (inp) { inp.value = '0'; inp.disabled = true; }
     if (note) note.textContent = calcHaLabel(policy) + '  Tax set to 0%.';
   } else if (v.ha && policy === 'taxable') {
     if (v.baseTax !== undefined) { v.tax = v.baseTax; v.baseTax = undefined; }
-    if (inp) { inp.disabled = false; inp.value = v.tax; }
     if (note) note.textContent = calcHaLabel(policy) + '  Tax is kept.';
   } else {
     if (v.baseTax !== undefined) { v.tax = v.baseTax; v.baseTax = undefined; }
-    if (inp) { inp.disabled = false; inp.value = v.tax; }
     if (note) note.textContent = calcHaLabel(policy);
   }
+  if (inp) inp.value = calcTaxText(v.tax);
   calcRecompute();
 }
 
-/** State picker + editable tax field. Choosing a state fills the rate. */
+/* ---------- calculator shell ---------- */
+/** Device chrome: brand strip, LCD display, then the keypad area. */
+function calcShell(opts) {
+  var dev = calcEl('div', 'calc-device');
+
+  var brand = calcEl('div', 'calc-brand');
+  brand.appendChild(calcEl('span', 'cb-name', 'TEAM DANIELLE'));
+  brand.appendChild(calcEl('span', 'cb-model', 'CALC 2.0'));
+  dev.appendChild(brand);
+
+  var disp = calcEl('div', 'calc-display');
+  var top = calcEl('div', 'calc-display-top');
+  top.appendChild(calcEl('span', null, opts.label));
+  top.appendChild(calcEl('span', 'cd-state', ''));
+  disp.appendChild(top);
+
+  var val = calcEl('div', 'calc-display-val', calcMoney(0));
+  val.id = 'calcTotal';
+  disp.appendChild(val);
+  disp.appendChild(calcEl('div', 'calc-display-sub', opts.sub));
+
+  var lines = calcEl('div', 'calc-display-lines');
+  (opts.lines || []).forEach(function (l) {
+    var r = calcEl('div', 'calc-display-line');
+    r.appendChild(calcEl('span', null, l.label));
+    var b = calcEl('b', null, '\u2014');
+    b.id = l.id;
+    r.appendChild(b);
+    lines.appendChild(r);
+  });
+  if (lines.children.length) disp.appendChild(lines);
+
+  dev.appendChild(disp);
+
+  var keys = calcEl('div', 'calc-keys');
+  keys.appendChild(calcEl('div', 'calc-fillbadge', '\u270d Fill these in'));
+  keys.appendChild(opts.form);
+  dev.appendChild(keys);
+
+  return dev;
+}
+
+/* ---------- form pieces ---------- */
+function calcRowEl(opts) {
+  // opts: {index, kind, twoFields:boolean, row:{orig,item}}
+  var row = calcEl('div', 'calc-row' + (opts.twoFields ? '' : ' wide'));
+  row.setAttribute('data-row', opts.index);
+
+  if (!opts.twoFields) {
+    var l1 = calcEl('label', 'calc-f');
+    l1.appendChild(calcEl('span', null, 'Item original price'));
+    var inp = document.createElement('input');
+    inp.type = 'number';
+    inp.step = '0.01';
+    inp.min = '0';
+    inp.placeholder = '0.00';
+    inp.setAttribute('data-k', 'orig');
+    inp.value = opts.row.orig || '';
+    l1.appendChild(inp);
+    row.appendChild(l1);
+  }
+
+  var l2 = calcEl('label', 'calc-f');
+  l2.appendChild(calcEl('span', null, opts.twoFields ? 'Search item' : 'Search requested item'));
+  l2.appendChild(calcCombo(opts.kind, opts.row.item || '', opts.index));
+  row.appendChild(l2);
+
+  var del = calcEl('button', 'calc-x', '\u00d7');
+  del.type = 'button';
+  del.setAttribute('data-del', opts.index);
+  del.title = 'Remove this item';
+  row.appendChild(del);
+
+  return row;
+}
+
+/* Searchable product picker. Typing filters the price list; the dropdown shows
+ * the item name and its price, so nobody has to scroll 133 options. */
+function calcCombo(kind, value, rowIndex) {
+  var wrap = calcEl('div', 'calc-combo');
+  var inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'calc-combo-inp';
+  inp.placeholder = 'Type to search\u2026';
+  inp.autocomplete = 'off';
+  inp.value = value || '';
+  wrap.appendChild(inp);
+
+  var list = calcEl('div', 'calc-combo-list');
+  list.hidden = true;
+  wrap.appendChild(list);
+
+  var items = calcProducts(kind);
+
+  function draw(q) {
+    var query = String(q || '').trim().toLowerCase();
+    var shown = 0;
+    list.innerHTML = '';
+    for (var i = 0; i < items.length && shown < 80; i++) {
+      var p = items[i];
+      if (query && p.name.toLowerCase().indexOf(query) === -1) continue;
+      var o = calcEl('div', 'calc-combo-opt' + (shown === 0 ? ' on' : ''));
+      o.setAttribute('data-name', p.name);
+      o.appendChild(calcEl('b', null, p.name));
+      o.appendChild(calcEl('span', null, calcMoney(p.price)));
+      list.appendChild(o);
+      shown++;
+    }
+    if (!shown) {
+      list.appendChild(calcEl('div', 'calc-combo-empty',
+        'No item matches \u201c' + String(q || '') + '\u201d'));
+    }
+  }
+
+  function pick(name) {
+    inp.value = name;
+    CALC_ROWS[CALC_TAB][rowIndex].item = name;
+    list.hidden = true;
+    calcRecompute();
+  }
+
+  inp.addEventListener('focus', function () {
+    draw('');
+    list.hidden = false;
+  });
+
+  inp.addEventListener('input', function () {
+    var v = inp.value;
+    var exact = calcFind(kind, v);
+    CALC_ROWS[CALC_TAB][rowIndex].item = exact ? exact.name : '';
+    draw(v);
+    list.hidden = false;
+    calcRecompute();
+  });
+
+  inp.addEventListener('blur', function () {
+    setTimeout(function () { list.hidden = true; }, 130);
+  });
+
+  inp.addEventListener('keydown', function (e) {
+    var opts = list.querySelectorAll('.calc-combo-opt');
+    var cur = list.querySelector('.calc-combo-opt.on');
+    var idx = -1;
+    for (var i = 0; i < opts.length; i++) if (opts[i] === cur) idx = i;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!opts.length) return;
+      var next = e.key === 'ArrowDown' ? Math.min(idx + 1, opts.length - 1) : Math.max(idx - 1, 0);
+      if (cur) cur.classList.remove('on');
+      opts[next].classList.add('on');
+      opts[next].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      if (cur) { e.preventDefault(); pick(cur.getAttribute('data-name')); }
+    } else if (e.key === 'Escape') {
+      list.hidden = true;
+    }
+  });
+
+  list.addEventListener('mousedown', function (e) {
+    var opt = e.target.closest ? e.target.closest('.calc-combo-opt') : null;
+    if (!opt) return;
+    e.preventDefault();
+    pick(opt.getAttribute('data-name'));
+  });
+
+  return wrap;
+}
+
+function calcRenderRows(containerId, opts) {
+  var box = document.getElementById(containerId);
+  if (!box) return;
+  box.innerHTML = '';
+  var rows = CALC_ROWS[CALC_TAB];
+  rows.forEach(function (r, i) {
+    box.appendChild(calcRowEl({ index: i, kind: opts.kind, twoFields: opts.twoFields, row: r }));
+  });
+}
+
+function calcAddBtn() {
+  var b = calcEl('button', 'calc-add', '\u002b Add another item');
+  b.type = 'button';
+  b.setAttribute('data-add', '1');
+  return b;
+}
+
+function calcResetBtn() {
+  var b = calcEl('button', 'calc-reset', '\u21ba Reset');
+  b.type = 'button';
+  b.setAttribute('data-reset', '1');
+  return b;
+}
+
+/** State picker + LOCKED tax readout. Choosing a state fills the rate. */
 function calcTaxGroup(tabKey) {
   var wrap = calcEl('div', 'calc-taxtwo');
 
   var st = calcEl('label', 'calc-f');
-  st.appendChild(calcEl('span', null, 'State (auto-fills tax)'));
+  st.appendChild(calcEl('span', null, 'State (sets the tax)'));
   var sel = document.createElement('select');
   sel.id = 'calcState';
   sel.appendChild(new Option('\u2014 select state \u2014', ''));
@@ -183,14 +379,17 @@ function calcTaxGroup(tabKey) {
   wrap.appendChild(st);
 
   var tax = calcEl('label', 'calc-f');
-  tax.appendChild(calcEl('span', null, 'Order sales tax (%)'));
+  var lab = calcEl('span', null, 'Order sales tax ');
+  lab.appendChild(calcEl('em', 'calc-lock', '\uD83D\uDD12 locked'));
+  tax.appendChild(lab);
   var inp = document.createElement('input');
-  inp.type = 'number';
-  inp.step = '0.001';
-  inp.min = '0';
+  inp.type = 'text';
   inp.id = 'calcTax';
-  inp.placeholder = 'e.g. 6.62';
-  inp.value = CALC_VALS[tabKey].tax;
+  inp.className = 'calc-taxro';
+  inp.placeholder = 'pick a state';
+  inp.value = calcTaxText(CALC_VALS[tabKey].tax);
+  inp.disabled = true;
+  inp.title = 'Set automatically from the selected state';
   tax.appendChild(inp);
   wrap.appendChild(tax);
 
@@ -215,91 +414,16 @@ function calcTaxGroup(tabKey) {
   return outer;
 }
 
-/* ---------- row rendering ---------- */
-function calcFillSelect(sel, kind, selected) {
-  var blank = new Option('\u2014 select item \u2014', '');
-  sel.appendChild(blank);
-  calcProducts(kind).forEach(function (p) {
-    var o = new Option(p.name + '  (' + calcMoney(p.price) + ')', p.name);
-    if (p.name === selected) o.selected = true;
-    sel.appendChild(o);
-  });
-}
-
-function calcRowEl(opts) {
-  // opts: {index, kind, twoFields:boolean, row:{orig,item}}
-  var row = calcEl('div', 'calc-row' + (opts.twoFields ? '' : ' wide'));
-  row.setAttribute('data-row', opts.index);
-
-  if (!opts.twoFields) {
-    var l1 = calcEl('label', 'calc-f');
-    l1.appendChild(calcEl('span', null, 'Item original price'));
-    var inp = document.createElement('input');
-    inp.type = 'number';
-    inp.step = '0.01';
-    inp.min = '0';
-    inp.placeholder = '0.00';
-    inp.setAttribute('data-k', 'orig');
-    inp.value = opts.row.orig || '';
-    l1.appendChild(inp);
-    row.appendChild(l1);
-  }
-
-  var l2 = calcEl('label', 'calc-f');
-  l2.appendChild(calcEl('span', null, opts.twoFields ? 'Item' : 'Requested item'));
-  var sel = document.createElement('select');
-  sel.setAttribute('data-k', 'item');
-  calcFillSelect(sel, opts.kind, opts.row.item || '');
-  l2.appendChild(sel);
-  row.appendChild(l2);
-
-  var del = calcEl('button', 'calc-x', '\u00d7');
-  del.type = 'button';
-  del.setAttribute('data-del', opts.index);
-  del.title = 'Remove this item';
-  row.appendChild(del);
-
-  return row;
-}
-
-function calcRenderRows(containerId, opts) {
-  var box = document.getElementById(containerId);
-  if (!box) return;
-  box.innerHTML = '';
-  var rows = CALC_ROWS[CALC_TAB];
-  rows.forEach(function (r, i) {
-    box.appendChild(calcRowEl({ index: i, kind: opts.kind, twoFields: opts.twoFields, row: r }));
-  });
-}
-
-function calcAddBtn(id) {
-  var b = calcEl('button', 'calc-add', '\u002b Add another item');
-  b.type = 'button';
-  b.setAttribute('data-add', '1');
-  b.id = id;
-  return b;
-}
-
-function calcResetBtn() {
-  var b = calcEl('button', 'calc-reset', 'Reset');
-  b.type = 'button';
-  b.setAttribute('data-reset', '1');
-  return b;
-}
-
 /* ---------- tab bodies ---------- */
 function calcBodyChange() {
-  var wrap = calcEl('div', 'calc-grid');
+  var form = calcEl('div', 'calc-form');
 
-  var left = calcEl('div', 'calc-form');
-  left.appendChild(calcEl('div', 'sec-head', 'Items being changed'));
-  var rows = calcEl('div', null);
-  rows.id = 'calcRows';
-  left.appendChild(rows);
-  left.appendChild(calcAddBtn('calcAdd'));
+  form.appendChild(calcEl('div', 'sec-head', 'Items being changed'));
+  var rows = calcEl('div', null); rows.id = 'calcRows';
+  form.appendChild(rows);
+  form.appendChild(calcAddBtn());
 
-  var extra = calcEl('div', 'calc-extra');
-  extra.appendChild(calcEl('div', 'sec-head', 'Order details'));
+  form.appendChild(calcEl('div', 'sec-head', 'Order details'));
 
   var sf = calcEl('label', 'calc-f');
   sf.appendChild(calcEl('span', null, 'Shipping deduction (SF)'));
@@ -312,8 +436,9 @@ function calcBodyChange() {
     sfSel.appendChild(o);
   });
   sf.appendChild(sfSel);
-  extra.appendChild(sf);
-  extra.appendChild(calcTaxGroup('change'));
+  form.appendChild(sf);
+
+  form.appendChild(calcTaxGroup('change'));
 
   var ot = calcEl('label', 'calc-f');
   ot.appendChild(calcEl('span', null, 'Order total'));
@@ -322,84 +447,64 @@ function calcBodyChange() {
   otIn.placeholder = '0.00';
   otIn.value = CALC_VALS.change.orderTotal;
   ot.appendChild(otIn);
-  extra.appendChild(ot);
-  left.appendChild(extra);
+  form.appendChild(ot);
+  form.appendChild(calcResetBtn());
 
-  wrap.appendChild(left);
-
-  var sum = calcEl('div', 'calc-sum');
-  var hero = calcEl('div', 'calc-hero');
-  hero.appendChild(calcEl('div', 'lbl', 'Total refund'));
-  var v = calcEl('div', 'val', calcMoney(0)); v.id = 'calcTotal';
-  hero.appendChild(v);
-  hero.appendChild(calcEl('div', 'sub', 'Refund owed to the customer'));
-  sum.appendChild(hero);
-
-  var lines = calcEl('div', 'calc-lines');
-  lines.innerHTML =
-    '<div class="calc-line"><span>New order total</span><b id="calcNewTotal">&mdash;</b></div>' +
-    '<div class="calc-line"><span>Shipping deduction</span><b id="calcSfLine">&mdash;</b></div>';
-  sum.appendChild(lines);
-  sum.appendChild(calcResetBtn());
-  wrap.appendChild(sum);
-
-  return wrap;
+  return calcShell({
+    label: 'TOTAL REFUND',
+    sub: 'Refund owed to the customer',
+    lines: [
+      { id: 'calcNewTotal', label: 'New order total' },
+      { id: 'calcSfLine', label: 'Shipping deduction' }
+    ],
+    form: form
+  });
 }
 
 function calcBodyUpsell() {
-  var wrap = calcEl('div', 'calc-grid');
-  var left = calcEl('div', 'calc-form');
-  left.appendChild(calcEl('div', 'sec-head', 'Upsell items to cancel'));
+  var form = calcEl('div', 'calc-form');
+
+  form.appendChild(calcEl('div', 'sec-head', 'Upsell items to cancel'));
   var rows = calcEl('div', null); rows.id = 'calcRows';
-  left.appendChild(rows);
-  left.appendChild(calcAddBtn('calcAdd'));
+  form.appendChild(rows);
+  form.appendChild(calcAddBtn());
 
-  var extra = calcEl('div', 'calc-extra');
-  extra.appendChild(calcEl('div', 'sec-head', 'Order details'));
-
-  extra.appendChild(calcTaxGroup('upsell'));
+  form.appendChild(calcEl('div', 'sec-head', 'Order details'));
+  form.appendChild(calcTaxGroup('upsell'));
 
   var ot = calcEl('label', 'calc-f');
   ot.appendChild(calcEl('span', null, 'Order total'));
   var otIn = document.createElement('input');
   otIn.type = 'number'; otIn.step = '0.01'; otIn.id = 'calcOrderTotal';
   otIn.placeholder = '0.00'; otIn.value = CALC_VALS.upsell.orderTotal;
-  ot.appendChild(otIn); extra.appendChild(ot);
-  left.appendChild(extra);
-  wrap.appendChild(left);
+  ot.appendChild(otIn);
+  form.appendChild(ot);
+  form.appendChild(calcResetBtn());
 
-  var sum = calcEl('div', 'calc-sum');
-  var hero = calcEl('div', 'calc-hero');
-  hero.appendChild(calcEl('div', 'lbl', 'Total refund'));
-  var v = calcEl('div', 'val', calcMoney(0)); v.id = 'calcTotal';
-  hero.appendChild(v);
-  hero.appendChild(calcEl('div', 'sub', 'Refund for the cancelled upsells'));
-  sum.appendChild(hero);
-  var lines = calcEl('div', 'calc-lines');
-  lines.innerHTML = '<div class="calc-line"><span>New order total</span><b id="calcNewTotal">&mdash;</b></div>';
-  sum.appendChild(lines);
-  sum.appendChild(calcResetBtn());
-  wrap.appendChild(sum);
-  return wrap;
+  return calcShell({
+    label: 'TOTAL REFUND',
+    sub: 'Refund for the cancelled upsells',
+    lines: [{ id: 'calcNewTotal', label: 'New order total' }],
+    form: form
+  });
 }
 
 function calcBodyReturn() {
-  var wrap = calcEl('div', 'calc-grid');
-  var left = calcEl('div', 'calc-form');
-  left.appendChild(calcEl('div', 'sec-head', 'Items to deduct from the refund'));
-  var rows = calcEl('div', null); rows.id = 'calcRows';
-  left.appendChild(rows);
-  left.appendChild(calcAddBtn('calcAdd'));
+  var form = calcEl('div', 'calc-form');
 
-  var extra = calcEl('div', 'calc-extra');
-  extra.appendChild(calcEl('div', 'sec-head', 'Order details'));
+  form.appendChild(calcEl('div', 'sec-head', 'Items to deduct from the refund'));
+  var rows = calcEl('div', null); rows.id = 'calcRows';
+  form.appendChild(rows);
+  form.appendChild(calcAddBtn());
+
+  form.appendChild(calcEl('div', 'sec-head', 'Order details'));
 
   var ot = calcEl('label', 'calc-f');
   ot.appendChild(calcEl('span', null, 'Order total'));
   var otIn = document.createElement('input');
   otIn.type = 'number'; otIn.step = '0.01'; otIn.id = 'calcOrderTotal';
   otIn.placeholder = '0.00'; otIn.value = CALC_VALS.ret.orderTotal;
-  ot.appendChild(otIn); extra.appendChild(ot);
+  ot.appendChild(otIn); form.appendChild(ot);
 
   var ship = calcEl('label', 'calc-f');
   ship.appendChild(calcEl('span', null, 'Shipping fee'));
@@ -412,7 +517,7 @@ function calcBodyReturn() {
     if (String(CALC_VALS.ret.shipping) === String(f)) o.selected = true;
     shipSel.appendChild(o);
   });
-  ship.appendChild(shipSel); extra.appendChild(ship);
+  ship.appendChild(shipSel); form.appendChild(ship);
 
   var rest = calcEl('label', 'calc-f');
   rest.appendChild(calcEl('span', null, 'Restocking'));
@@ -423,46 +528,37 @@ function calcBodyReturn() {
     var preferred = ropts.filter(function (r) { return r.label === 'Restocking Charged'; })[0] || ropts[0];
     CALC_VALS.ret.restock = preferred ? preferred.label : '';
   }
-  var defRest = CALC_VALS.ret.restock;
   ropts.forEach(function (r) {
     var o = new Option(r.label + '  (' + calcMoney(r.price) + ')', r.label);
-    if (r.label === defRest) o.selected = true;
+    if (r.label === CALC_VALS.ret.restock) o.selected = true;
     restSel.appendChild(o);
   });
-  rest.appendChild(restSel); extra.appendChild(rest);
+  rest.appendChild(restSel); form.appendChild(rest);
 
-  extra.appendChild(calcTaxGroup('ret'));
-  left.appendChild(extra);
-  wrap.appendChild(left);
+  form.appendChild(calcTaxGroup('ret'));
+  form.appendChild(calcResetBtn());
 
-  var sum = calcEl('div', 'calc-sum');
-  var hero = calcEl('div', 'calc-hero');
-  hero.appendChild(calcEl('div', 'lbl', 'Total refund'));
-  var v = calcEl('div', 'val', calcMoney(0)); v.id = 'calcTotal';
-  hero.appendChild(v);
-  hero.appendChild(calcEl('div', 'sub', 'Order total minus deducted items'));
-  sum.appendChild(hero);
-  var lines = calcEl('div', 'calc-lines');
-  lines.innerHTML =
-    '<div class="calc-line"><span>Items deducted</span><b id="calcItemsLine">&mdash;</b></div>' +
-    '<div class="calc-line"><span>Shipping fee</span><b id="calcShipLine">&mdash;</b></div>' +
-    '<div class="calc-line"><span>Restocking</span><b id="calcRestockLine">&mdash;</b></div>';
-  sum.appendChild(lines);
-  sum.appendChild(calcResetBtn());
-  wrap.appendChild(sum);
-  return wrap;
+  return calcShell({
+    label: 'TOTAL REFUND',
+    sub: 'Order total minus deducted items',
+    lines: [
+      { id: 'calcItemsLine', label: 'Items deducted' },
+      { id: 'calcShipLine', label: 'Shipping fee' },
+      { id: 'calcRestockLine', label: 'Restocking' }
+    ],
+    form: form
+  });
 }
 
 function calcBodyOrder() {
-  var wrap = calcEl('div', 'calc-grid');
-  var left = calcEl('div', 'calc-form');
-  left.appendChild(calcEl('div', 'sec-head', 'Items on the order'));
-  var rows = calcEl('div', null); rows.id = 'calcRows';
-  left.appendChild(rows);
-  left.appendChild(calcAddBtn('calcAdd'));
+  var form = calcEl('div', 'calc-form');
 
-  var extra = calcEl('div', 'calc-extra');
-  extra.appendChild(calcEl('div', 'sec-head', 'Order details'));
+  form.appendChild(calcEl('div', 'sec-head', 'Items on the order'));
+  var rows = calcEl('div', null); rows.id = 'calcRows';
+  form.appendChild(rows);
+  form.appendChild(calcAddBtn());
+
+  form.appendChild(calcEl('div', 'sec-head', 'Order details'));
 
   var ship = calcEl('label', 'calc-f');
   ship.appendChild(calcEl('span', null, 'Shipping fee'));
@@ -475,27 +571,20 @@ function calcBodyOrder() {
     if (String(CALC_VALS.order.shipping) === String(f)) o.selected = true;
     shipSel.appendChild(o);
   });
-  ship.appendChild(shipSel); extra.appendChild(ship);
+  ship.appendChild(shipSel); form.appendChild(ship);
 
-  extra.appendChild(calcTaxGroup('order'));
-  left.appendChild(extra);
-  wrap.appendChild(left);
+  form.appendChild(calcTaxGroup('order'));
+  form.appendChild(calcResetBtn());
 
-  var sum = calcEl('div', 'calc-sum');
-  var hero = calcEl('div', 'calc-hero');
-  hero.appendChild(calcEl('div', 'lbl', 'Order total'));
-  var v = calcEl('div', 'val', calcMoney(0)); v.id = 'calcTotal';
-  hero.appendChild(v);
-  hero.appendChild(calcEl('div', 'sub', 'Items plus shipping and tax'));
-  sum.appendChild(hero);
-  var lines = calcEl('div', 'calc-lines');
-  lines.innerHTML =
-    '<div class="calc-line"><span>Items</span><b id="calcItemsLine">&mdash;</b></div>' +
-    '<div class="calc-line"><span>Shipping</span><b id="calcShipLine">&mdash;</b></div>';
-  sum.appendChild(lines);
-  sum.appendChild(calcResetBtn());
-  wrap.appendChild(sum);
-  return wrap;
+  return calcShell({
+    label: 'ORDER TOTAL',
+    sub: 'Items plus shipping and tax',
+    lines: [
+      { id: 'calcItemsLine', label: 'Items' },
+      { id: 'calcShipLine', label: 'Shipping' }
+    ],
+    form: form
+  });
 }
 
 /* ---------- render ---------- */
@@ -517,8 +606,7 @@ function renderCalc() {
   else                            pane.appendChild(calcBodyOrder());
 
   var kindMap = { change: 'main', upsell: 'upsell', ret: 'return', order: 'return' };
-  var two = CALC_TAB !== 'change';
-  calcRenderRows('calcRows', { kind: kindMap[CALC_TAB], twoFields: two });
+  calcRenderRows('calcRows', { kind: kindMap[CALC_TAB], twoFields: CALC_TAB !== 'change' });
 
   document.querySelectorAll('.calc-tab').forEach(function (b) {
     b.classList.toggle('active', b.getAttribute('data-calc') === CALC_TAB);
@@ -528,9 +616,21 @@ function renderCalc() {
   var sync = document.getElementById('calcSync');
   if (sync) sync.textContent = n + ' items priced from ProductList \u00b7 synced hourly';
 
+  calcUpdateDisplayMeta();
   calcRecompute();
   calcBind(pane);
   calcBindTabs();
+}
+
+/** Reflect the chosen state / tax on the LCD header. */
+function calcUpdateDisplayMeta() {
+  var meta = document.querySelector('.calc-display-top .cd-state');
+  if (!meta) return;
+  var v = CALC_VALS[CALC_TAB];
+  var bits = [];
+  bits.push(v.state ? v.state.toUpperCase() : 'NO STATE');
+  bits.push(v.tax === '' || v.tax === undefined ? '\u2014' : v.tax + '%');
+  meta.textContent = bits.join('  \u00b7  ');
 }
 
 /* Tabs live outside #calcPane, so they get their own delegated listener. */
@@ -546,8 +646,6 @@ function calcBindTabs() {
     });
   });
 }
-
-function calcCount(tab) { return CALC_ROWS[tab].length; }
 
 /* ---------- maths ---------- */
 function calcRecompute() {
@@ -567,6 +665,7 @@ function calcRecompute() {
     calcSet('calcTotal', calcMoney(total));
     calcSet('calcNewTotal', calcMoney(calcNum(v.orderTotal) - total));
     calcSet('calcSfLine', calcMoney(sfPart));
+    calcUpdateDisplayMeta();
     return;
   }
 
@@ -579,6 +678,7 @@ function calcRecompute() {
     });
     calcSet('calcTotal', calcMoney(total));
     calcSet('calcNewTotal', calcMoney(calcNum(vu.orderTotal) - total));
+    calcUpdateDisplayMeta();
     return;
   }
 
@@ -597,6 +697,7 @@ function calcRecompute() {
     calcSet('calcItemsLine', calcMoney(items));
     calcSet('calcShipLine', calcMoney(shipCost));
     calcSet('calcRestockLine', calcMoney(restock));
+    calcUpdateDisplayMeta();
     return;
   }
 
@@ -613,6 +714,7 @@ function calcRecompute() {
   calcSet('calcTotal', calcMoney(total));
   calcSet('calcItemsLine', calcMoney(items));
   calcSet('calcShipLine', calcMoney(shipCost));
+  calcUpdateDisplayMeta();
 }
 
 /* ---------- events ---------- */
@@ -623,14 +725,6 @@ function calcBind(pane) {
   pane.addEventListener('click', function (e) {
     var t = e.target;
     if (!t) return;
-    var tabBtn = t.closest ? t.closest('.calc-tab') : null;
-    if (tabBtn && pane.contains(tabBtn)) {
-      CALC_TAB = tabBtn.getAttribute('data-calc');
-      // force a rebuild even though lastUpdated did not change
-      pane.setAttribute('data-sig', '');
-      renderCalc();
-      return;
-    }
     if (t.getAttribute && t.getAttribute('data-add')) {
       CALC_ROWS[CALC_TAB].push({});
       pane.setAttribute('data-sig', '');
@@ -657,23 +751,22 @@ function calcBind(pane) {
     var t = e.target;
     if (!t) return;
     var rowEl = t.closest ? t.closest('.calc-row') : null;
-    if (rowEl && t.getAttribute('data-k')) {
+    var k = t.getAttribute && t.getAttribute('data-k');
+
+    // the search picker owns the item value; ignore its keystrokes here
+    if (rowEl && k === 'orig') {
       var idx = Number(rowEl.getAttribute('data-row'));
-      var k = t.getAttribute('data-k');
-      if (CALC_ROWS[CALC_TAB][idx]) CALC_ROWS[CALC_TAB][idx][k] = t.value;
-    } else if (t.id === 'calcTax') {
-      CALC_VALS[CALC_TAB].tax = t.value;
+      if (CALC_ROWS[CALC_TAB][idx]) CALC_ROWS[CALC_TAB][idx].orig = t.value;
     } else if (t.id === 'calcState') {
       var vs = CALC_VALS[CALC_TAB];
       var opt = t.options[t.selectedIndex];
       var rate = opt && opt.getAttribute('data-rate') !== null ? Number(opt.getAttribute('data-rate')) : null;
       vs.state = t.value;
       vs.baseTax = undefined;
-      if (t.value !== '' && rate !== null && isFinite(rate)) {
-        vs.tax = String(rate);
-        var ti = document.getElementById('calcTax');
-        if (ti) ti.value = vs.tax;
-      }
+      if (t.value !== '' && rate !== null && isFinite(rate)) vs.tax = String(rate);
+      else vs.tax = '';
+      var ti = document.getElementById('calcTax');
+      if (ti) ti.value = calcTaxText(vs.tax);
       calcApplyHa();
     } else if (t.id === 'calcHa') {
       CALC_VALS[CALC_TAB].ha = t.checked;
