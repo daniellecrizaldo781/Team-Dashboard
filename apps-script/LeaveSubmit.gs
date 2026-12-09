@@ -22,6 +22,10 @@
 
 var LEAVE_TAB = 'Leave Request Sheet';
 
+/* Bump this whenever the deployed code changes. doGet returns it, so you can
+ * open the /exec URL in a browser and instantly see which version is live. */
+var SCRIPT_VERSION = 3;
+
 /* The schedule spreadsheet that holds the Leave Request Sheet tab.
  * (Sheet IDs are not secrets - the same value is already referenced by the
  * dashboard's GitHub Action. Binding the script to that spreadsheet lets
@@ -77,7 +81,7 @@ function doPost(e) {
 }
 
 function doGet() {
-  return ContentService.createTextOutput(JSON.stringify({ ok: true, service: 'leave-submit' }))
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, service: 'leave-submit', v: SCRIPT_VERSION }))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
