@@ -31,7 +31,6 @@ var SCRIPT_VERSION = 3;
  * dashboard's GitHub Action. Binding the script to that spreadsheet lets
  * getActiveSpreadsheet() work too, so this is only a fallback.) */
 var SCHED_SHEET_ID = '1rLP2iXwK_0bjEOXt2_rH9brqcXecdrkVupVk2U1-5L8';
-var DATA_YEAR = 2026;
 
 /* Must match the DATA VALIDATION lists on the sheet (columns C and D).
  * If the sheet's dropdowns change, change these too - a value the sheet does
