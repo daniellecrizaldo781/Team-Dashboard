@@ -666,9 +666,19 @@ function submitLeave(payload) {
       if (data && typeof data.ok === 'boolean') {
         return (data.ok ? data : Object.assign({ ok: false }, data));
       }
+      // Google Sheets data-validation failure comes back as an HTML "Error"
+      // page, not JSON. Surface the real reason instead of a generic failure.
+      var html = String(txt || '');
+      var m = html.match(/violates the data validation rules[\s\S]*?following values:\s*([^<]+)/i);
+      if (m) {
+        return { ok: false, error: 'The leave sheet rejected this value. Allowed values: ' + m[1].trim() };
+      }
+      if (/<title>\s*Error\s*<\/title>/i.test(html)) {
+        return { ok: false, error: 'Google Sheets rejected the request. Check the leave type and reason.' };
+      }
       // No usable JSON body, but the request reached the server (HTTP ok).
       // Treat it as success; the leave row was appended server-side.
-      return { ok: r.ok !== false, nonJson: true, raw: String(txt).slice(0, 200) };
+      return { ok: r.ok !== false, nonJson: true, raw: html.slice(0, 200) };
     });
   }).catch(function (e) {
     // Network-level failure (offline, CORS block, server unreachable): real fail.

@@ -29,10 +29,14 @@ var LEAVE_TAB = 'Leave Request Sheet';
 var SCHED_SHEET_ID = '1rLP2iXwK_0bjEOXt2_rH9brqcXecdrkVupVk2U1-5L8';
 var DATA_YEAR = 2026;
 
-/* Must match the dashboard's leave-form dropdowns EXACTLY. */
-var LEAVE_TYPES   = ['Off Adjustment', 'Half Day LWOP', 'Whole Day LWOP'];
-var LEAVE_REASONS = ['Birthday/Family Celebration', 'Medical Appointment',
-                     'Personal Emergency', 'Others'];
+/* Must match the DATA VALIDATION lists on the sheet (columns C and D).
+ * If the sheet's dropdowns change, change these too - a value the sheet does
+ * not allow makes Google Sheets reject the append and the request fails. */
+var LEAVE_TYPES   = ['Whole Day LWOP', 'Half Day LWOP', 'Whole Day Absence',
+                     'Half Day Absence', 'Late', 'Off Adjustment'];
+var LEAVE_REASONS = ['Illness/Injury', 'Medical Appointment', 'Family Emergency',
+                     'Home Emergency', 'Technical Issue', 'Birthday/Family Celebration',
+                     'Personal Errands', 'Bereavement Leave', 'Attending an Event', 'Others'];
 
 /* Column order of "Leave Request Sheet" (0-based), verified against the tab. */
 var LV_MONTH = 0, LV_AGENT = 1, LV_TYPE = 2, LV_REASON = 3, LV_DETAILS = 4,

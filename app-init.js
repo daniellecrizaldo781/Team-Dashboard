@@ -251,9 +251,10 @@ function wire() {
         if (pinMsg) { pinMsg.hidden = true; }
         renderLeaves();
       } else {
-        note.textContent = 'Submission failed. Please try again.';
+        var why = (res && res.error) ? res.error : 'Please try again.';
+        note.textContent = 'Submission failed. ' + why;
         note.className = 'cf-msg err';
-        toast('Submission failed. Please try again.', 'err');
+        toast('Submission failed. ' + why, 'err');
       }
     });
   };
