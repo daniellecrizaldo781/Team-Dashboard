@@ -265,11 +265,17 @@ function rowInYear(r, year) {
 function restrictToYear(d, year) {
   Object.keys(d).forEach(function (k) {
     var v = d[k];
+    // Leave requests are the one dataset agents can file ahead of time, so keep
+    // next year's rows too - otherwise a 2027 leave is written to the sheet but
+    // silently disappears from the dashboard.
+    var keep = (k === 'leaveRequests')
+      ? function (r) { return rowInYear(r, year) || rowInYear(r, year + 1); }
+      : function (r) { return rowInYear(r, year); };
     if (Array.isArray(v)) {
-      d[k] = v.filter(function (r) { return rowInYear(r, year); }).map(function (r) { return clampWeek(r, year); });
+      d[k] = v.filter(keep).map(function (r) { return clampWeek(r, year); });
     } else if (v && typeof v === 'object' && (v.weekly || v.monthly)) {
-      if (Array.isArray(v.weekly))  v.weekly  = v.weekly.filter(function (r) { return rowInYear(r, year); }).map(function (r) { return clampWeek(r, year); });
-      if (Array.isArray(v.monthly)) v.monthly = v.monthly.filter(function (r) { return rowInYear(r, year); }).map(function (r) { return clampWeek(r, year); });
+      if (Array.isArray(v.weekly))  v.weekly  = v.weekly.filter(keep).map(function (r) { return clampWeek(r, year); });
+      if (Array.isArray(v.monthly)) v.monthly = v.monthly.filter(keep).map(function (r) { return clampWeek(r, year); });
     }
   });
   return d;

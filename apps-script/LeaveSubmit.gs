@@ -135,8 +135,12 @@ function submitLeave(p) {
   var reason = oneOf(p.reason, LEAVE_REASONS, 'reason');
 
   var manila = parseYmd(dateStr);
-  if (manila.getFullYear() !== DATA_YEAR) {
-    throw new Error('Leave dates must be within ' + DATA_YEAR + '.');
+  // Agents may plan ahead: allow the current year and the next one. Computed at
+  // run time so this never has to be edited again when the year rolls over.
+  var thisYear = new Date().getFullYear();
+  var y = manila.getFullYear();
+  if (y < thisYear || y > thisYear + 1) {
+    throw new Error('Leave dates must be ' + thisYear + ' or ' + (thisYear + 1) + '.');
   }
   // PST is one day behind Manila (matches every existing row)
   var pst = new Date(manila.getTime() - 24 * 60 * 60 * 1000);

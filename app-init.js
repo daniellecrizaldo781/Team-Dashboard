@@ -214,6 +214,11 @@ function wire() {
   }
   if (lvPin) lvPin.addEventListener('input', verifyPin);
 
+  // Agents may plot leave into next year, so the picker must allow it
+  // (the Apps Script accepts the current year and the next one).
+  var lvDateEl = $('lvDate');
+  if (lvDateEl) lvDateEl.max = (new Date().getFullYear() + 1) + '-12-31';
+
   if (lf) lf.onsubmit = function (e) {
     e.preventDefault();
     if (lvFormLocked || !lvAgent.value) {
