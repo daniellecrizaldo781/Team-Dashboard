@@ -473,51 +473,115 @@ function writeCache(d) {
  *
  * isManual = true when the user pressed Refresh Data.
  */
+function applySnapshot(raw) {
+  DATA = expandSnapshot(raw);
+  writeCache(raw);
+  setSync('ok', 'Last Updated: ' + fmtStamp(DATA.lastUpdated) +
+                (window.DATA_SOURCE_NOTE ? ' \u00b7 ' + window.DATA_SOURCE_NOTE : ''));
+  banner('');
+  if (DATA.warnings && DATA.warnings.length) {
+    banner('Some sections could not be read: ' + DATA.warnings.join('; ') +
+           '. The rest of the dashboard is up to date.', '');
+  }
+  fillSelects();
+  render();
+}
+
+/** Parse the text of data.js into the raw snapshot object. */
+function parseDataJs(txt) {
+  var m = String(txt || '').match(/window\.DASHBOARD_DATA\s*=\s*([\s\S]*?);\s*$/);
+  if (!m) throw new Error('data.js could not be parsed');
+  return JSON.parse(m[1]);
+}
+
+/**
+ * Load the baked-in snapshot.
+ *
+ * Initial page load: data.js already executed via its <script> tag, so we just
+ * expand what is in memory.
+ *
+ * Refresh Data (isManual): actually re-download data.js with a cache-buster.
+ * Re-expanding the in-memory copy was a no-op - the timestamp never moved and
+ * it looked like the refresh had failed.
+ */
 function fetchData(isManual) {
-  if (isManual) { $('loader').hidden = false; $('btnRefresh').disabled = true; }
+  if (isManual) {
+    var ld = $('loader'); if (ld) ld.hidden = false;
+    var rb = $('btnRefresh'); if (rb) rb.disabled = true;
+  }
   setSync('busy', 'Updating\u2026');
 
-  return new Promise(function (resolve) {
-    // let the browser paint the loader before the (synchronous) expand
-    setTimeout(function () {
+  function finish() {
+    var ld2 = $('loader'); if (ld2) ld2.hidden = true;
+    var rb2 = $('btnRefresh'); if (rb2) rb2.disabled = false;
+  }
+
+  // Last-resort path: reuse the in-memory snapshot, or the localStorage cache.
+  function fallback(err) {
+    try {
+      if (window.DASHBOARD_DATA) {
+        applySnapshot(window.DASHBOARD_DATA);
+        if (isManual) toast('Could not fetch new data (' + err.message + '). Showing current data.', 'err');
+        return;
+      }
+    } catch (e) { /* fall through to the cache */ }
+    var cached = readCache();
+    if (cached) {
+      try {
+        applySnapshot(cached);
+        setSync('err', 'Last Updated: ' + fmtStamp(DATA.lastUpdated) + ' (cached)');
+        banner('We\u2019re having trouble loading the latest data. Showing the last ' +
+               'successfully loaded data from ' + fmtStamp(DATA.lastUpdated) + '.', 'err');
+        if (isManual) toast('Unable to load new data. Showing last successful data.', 'err');
+        return;
+      } catch (e2) { /* cache is unusable */ }
+    }
+    setSync('err', 'Unable to load data');
+    banner('We\u2019re having trouble connecting to the latest data. The data file ' +
+           '(data.js) could not be loaded. (' + err.message + ')', 'err');
+    if (isManual) toast('Unable to load data.', 'err');
+  }
+
+  if (!isManual) {
+    return new Promise(function (resolve) {
       try {
         if (!window.DASHBOARD_DATA) throw new Error('data.js did not load');
-
-        DATA = expandSnapshot(window.DASHBOARD_DATA);
-        writeCache(window.DASHBOARD_DATA);
-
-        setSync('ok', 'Last Updated: ' + fmtStamp(DATA.lastUpdated) +
-                      (window.DATA_SOURCE_NOTE ? ' \u00b7 ' + window.DATA_SOURCE_NOTE : ''));
-        banner('');
-        if (DATA.warnings && DATA.warnings.length) {
-          banner('Some sections could not be read: ' + DATA.warnings.join('; ') +
-                 '. The rest of the dashboard is up to date.', '');
-        }
-        fillSelects();
-        render();
-        if (isManual) toast('Dashboard updated successfully.', 'ok');
+        applySnapshot(window.DASHBOARD_DATA);
       } catch (err) {
-        var cached = readCache();
-        if (cached) {
-          DATA = expandSnapshot(cached);
-          setSync('err', 'Last Updated: ' + fmtStamp(DATA.lastUpdated) + ' (cached)');
-          banner('We\u2019re having trouble loading the latest data. Showing the last ' +
-                 'successfully loaded data from ' + fmtStamp(DATA.lastUpdated) + '.', 'err');
-          fillSelects();
-          render();
-          if (isManual) toast('Unable to load new data. Showing last successful data.', 'err');
-        } else {
-          setSync('err', 'Unable to load data');
-          banner('We\u2019re having trouble connecting to the latest data. The data file ' +
-                 '(data.js) could not be loaded. (' + err.message + ')', 'err');
-          if (isManual) toast('Unable to load data.', 'err');
-        }
+        fallback(err);
       }
-      $('loader').hidden = true;
-      $('btnRefresh').disabled = false;
+      finish();
       resolve();
-    }, isManual ? 260 : 0);
-  });
+    });
+  }
+
+  // Manual refresh: pull a fresh copy.
+  if (location.protocol === 'file:' || typeof fetch !== 'function') {
+    try { if (!window.DASHBOARD_DATA) throw new Error('data.js did not load'); applySnapshot(window.DASHBOARD_DATA); }
+    catch (err) { fallback(err); }
+    finish();
+    return Promise.resolve();
+  }
+
+  return fetch('data.js?refresh=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function (txt) {
+      var next = parseDataJs(txt);
+      // never let a truncated download wipe a good dashboard
+      if (window.DASHBOARD_DATA && rowCount(next) < rowCount(window.DASHBOARD_DATA) * 0.5) {
+        throw new Error('incomplete data received');
+      }
+      window.DASHBOARD_DATA = next;
+      applySnapshot(next);
+      toast('Dashboard updated successfully.', 'ok');
+    })
+    .catch(function (err) {
+      fallback(err);
+    })
+    .then(finish);
 }
 
 /* ---------------- real-time auto-poll ----------------
