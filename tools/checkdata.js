@@ -65,8 +65,13 @@ oor.length ? bad(`${oor.length} QA scores outside 0-1.5, e.g. ${oor[0]}`)
 const years = new Set();
 Object.keys(MIN).forEach(k => (d[k] || []).forEach(r =>
   ['date', 'week'].forEach(f => { if (r[f]) years.add(String(r[f]).slice(0, 4)); })));
-[...years].every(y => y === String(d.dataYear))
-  ? ok(`only ${d.dataYear} data present`)
+/* The dashboard covers the dataYear season, but the final week straddles New
+ * Year (Mon Dec 28 2026 -> Sun Jan 3 2027) and agents can file leave for next
+ * year, so dataYear + 1 is legitimate. Anything else means a parser is reading
+ * an archived tab or a stale sheet. */
+const allowedYears = [String(d.dataYear), String(d.dataYear + 1)];
+[...years].every(y => allowedYears.indexOf(y) !== -1)
+  ? ok(`years present: ${[...years].sort().join(', ')} (allowed ${allowedYears.join(', ')})`)
   : bad('unexpected years: ' + [...years].sort().join(', '));
 
 console.log('\n=== no secrets ===');
